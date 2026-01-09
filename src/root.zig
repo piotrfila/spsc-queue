@@ -186,18 +186,4 @@ pub const SpscQueue = struct {
         const other = ptr - 1;
         return .{ @ptrFromInt(ptr & other), @intCast(ptr ^ other) };
     }
-
-    pub fn write_slice(self_ptr: *@This(), values: []const u8) usize {
-        var w = self_ptr.writer();
-        const len = w.interface.write(values) catch unreachable;
-        w.interface.flush() catch unreachable;
-        return len;
-    }
-
-    pub fn pop_slice(self_ptr: *@This(), values: []u8) usize {
-        assert(values.len != 0);
-        var r = self_ptr.reader();
-        var data: [1][]u8 = .{values};
-        return r.interface.readVec(&data) catch unreachable;
-    }
 };

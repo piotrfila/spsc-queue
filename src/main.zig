@@ -1,6 +1,35 @@
 const std = @import("std");
 const spsc_queue = @import("spsc-queue");
+const assert = std.debug.assert;
 const expectEqual = std.testing.expectEqual;
+
+fn pop(queue: *spsc_queue.SpscQueue) ?u8 {
+    var r = queue.reader();
+    var ret: [1]u8 = undefined;
+    var data: [1][]u8 = .{&ret};
+    const len = r.interface.readVec(&data) catch 0;
+    return if (len == 0) null else ret[0];
+}
+
+fn pop_wait(queue: *spsc_queue.SpscQueue) u8 {
+    while (true) {
+        if (pop(queue)) |x| return x;
+    }
+}
+
+fn push(queue: *spsc_queue.SpscQueue, value: u8) bool {
+    var w = queue.writer();
+    w.interface.writeByte(value) catch return false;
+    w.interface.flush() catch unreachable;
+    return true;
+
+    // pub fn write_slice(self_ptr: *@This(), values: []const u8) usize {
+    //     var w = self_ptr.writer();
+    //     const len = w.interface.write(values) catch unreachable;
+    //     w.interface.flush() catch unreachable;
+    //     return len;
+    // }
+}
 
 // tests adapted from https://codeberg.org/zig-multimedia/spsc-queue/src/branch/0.13.0
 fn run_test1(Queue: type) !void {
@@ -9,28 +38,19 @@ fn run_test1(Queue: type) !void {
     var q: Queue = try .init(4, gpa.allocator());
     defer q.deinit(4, gpa.allocator());
 
-    try expectEqual(1, q.write_slice(&.{69}));
-    try expectEqual(1, q.write_slice(&.{42}));
-    try expectEqual(1, q.write_slice(&.{13}));
-    try expectEqual(1, q.write_slice(&.{37}));
-    try expectEqual(0, q.write_slice(&.{0}));
-    try expectEqual(0, q.write_slice(&.{0}));
+    try expectEqual(true, push(&q, 69));
+    try expectEqual(true, push(&q, 42));
+    try expectEqual(true, push(&q, 13));
+    try expectEqual(true, push(&q, 37));
+    try expectEqual(false, push(&q, 0));
+    try expectEqual(false, push(&q, 0));
 
-    var pop_buf: [1]u8 = undefined;
-    try expectEqual(1, q.pop_slice(&pop_buf));
-    try expectEqual(69, pop_buf[0]);
-
-    try expectEqual(1, q.pop_slice(&pop_buf));
-    try expectEqual(42, pop_buf[0]);
-
-    try expectEqual(1, q.pop_slice(&pop_buf));
-    try expectEqual(13, pop_buf[0]);
-
-    try expectEqual(1, q.pop_slice(&pop_buf));
-    try expectEqual(37, pop_buf[0]);
-
-    try expectEqual(0, q.pop_slice(&pop_buf));
-    try expectEqual(0, q.pop_slice(&pop_buf));
+    try expectEqual(69, pop(&q));
+    try expectEqual(42, pop(&q));
+    try expectEqual(13, pop(&q));
+    try expectEqual(37, pop(&q));
+    try expectEqual(null, pop(&q));
+    try expectEqual(null, pop(&q));
 }
 
 fn run_test2(Queue: type) !void {
@@ -50,28 +70,19 @@ fn run_test2(Queue: type) !void {
             while (queue.unused() != 0)
                 std.Thread.yield() catch {};
 
-            var pop_buf: [1]u8 = undefined;
-            try expectEqual(1, queue.pop_slice(&pop_buf));
-            try expectEqual(69, pop_buf[0]);
-
-            try expectEqual(1, queue.pop_slice(&pop_buf));
-            try expectEqual(42, pop_buf[0]);
-
-            try expectEqual(1, queue.pop_slice(&pop_buf));
-            try expectEqual(13, pop_buf[0]);
-
-            try expectEqual(1, queue.pop_slice(&pop_buf));
-            try expectEqual(37, pop_buf[0]);
-
-            try expectEqual(0, queue.pop_slice(&pop_buf));
-            try expectEqual(0, queue.pop_slice(&pop_buf));
+            try expectEqual(69, pop(queue));
+            try expectEqual(42, pop(queue));
+            try expectEqual(13, pop(queue));
+            try expectEqual(37, pop(queue));
+            try expectEqual(null, pop(queue));
+            try expectEqual(null, pop(queue));
         }
 
         fn pusherInternal(queue: *Queue) !void {
-            try expectEqual(1, queue.write_slice(&.{69}));
-            try expectEqual(1, queue.write_slice(&.{42}));
-            try expectEqual(1, queue.write_slice(&.{13}));
-            try expectEqual(1, queue.write_slice(&.{37}));
+            try expectEqual(true, push(queue, 69));
+            try expectEqual(true, push(queue, 42));
+            try expectEqual(true, push(queue, 13));
+            try expectEqual(true, push(queue, 37));
         }
     };
 
@@ -104,45 +115,34 @@ fn run_test3(Queue: type) !void {
         }
 
         fn popperInternal(queue: *Queue) !void {
-            var pop_buf: [1]u8 = undefined;
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(69, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(42, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(13, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(37, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(2, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(2, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(2, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(2, pop_buf[0]);
-            while (queue.pop_slice(&pop_buf) == 0) {}
-            try expectEqual(2, pop_buf[0]);
+            try expectEqual(69, pop_wait(queue));
+            try expectEqual(42, pop_wait(queue));
+            try expectEqual(13, pop_wait(queue));
+            try expectEqual(37, pop_wait(queue));
+            try expectEqual(2, pop_wait(queue));
+            try expectEqual(2, pop_wait(queue));
+            try expectEqual(2, pop_wait(queue));
+            try expectEqual(2, pop_wait(queue));
+            try expectEqual(2, pop_wait(queue));
 
             for (0..(1 << 20)) |i| {
-                while (queue.pop_slice(&pop_buf) == 0) {}
-                try expectEqual(@as(u8, @truncate(i)), pop_buf[0]);
+                try expectEqual(@as(u8, @truncate(i)), pop_wait(queue));
             }
         }
 
         fn pusherInternal(queue: *Queue) !void {
-            while (queue.write_slice(&.{69}) == 0) {}
-            while (queue.write_slice(&.{42}) == 0) {}
-            while (queue.write_slice(&.{13}) == 0) {}
-            while (queue.write_slice(&.{37}) == 0) {}
-            while (queue.write_slice(&.{2}) == 0) {}
-            while (queue.write_slice(&.{2}) == 0) {}
-            while (queue.write_slice(&.{2}) == 0) {}
-            while (queue.write_slice(&.{2}) == 0) {}
-            while (queue.write_slice(&.{2}) == 0) {}
+            while (!push(queue, 69)) {}
+            while (!push(queue, 42)) {}
+            while (!push(queue, 13)) {}
+            while (!push(queue, 37)) {}
+            while (!push(queue, 2)) {}
+            while (!push(queue, 2)) {}
+            while (!push(queue, 2)) {}
+            while (!push(queue, 2)) {}
+            while (!push(queue, 2)) {}
 
             for (0..(1 << 20)) |i| {
-                while (queue.write_slice(&.{@truncate(i)}) == 0) {}
+                while (!push(queue, @truncate(i))) {}
             }
         }
     };
