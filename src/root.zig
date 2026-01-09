@@ -21,6 +21,7 @@ pub const SpscQueue = struct {
             return @bitCast(self.write -% self.read);
         }
 
+        /// Read pointer using atomic operations.
         pub fn acquire(self: *@This()) @This() {
             // return @atomicLoad(@This(), self, .acquire);
             return .{
@@ -30,51 +31,47 @@ pub const SpscQueue = struct {
         }
     };
 
+    /// Reads from a queue. I tried implementing this as std.Io.Reader,
+    /// but I did not like the implementation. I think it is possible to
+    /// write a good one, based on `rebase` instead of `stream`.
     pub const Reader = struct {
         queue: *SpscQueue,
-        interface: Io.Reader,
-
-        const vtable: Io.Reader.VTable = .{
-            .stream = stream,
-        };
+        cached_cursor: Cursors,
 
         pub fn from(queue: *SpscQueue) @This() {
-            return .{
-                .queue = queue,
-                .interface = .{
-                    .buffer = "",
-                    .seek = 0,
-                    .end = 0,
-                    .vtable = &vtable,
-                },
-            };
+            return .{ .queue = queue, .cached_cursor = undefined };
         }
 
-        fn stream(r: *Io.Reader, w: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
-            const self: *@This() = @fieldParentPtr("interface", r);
-            const cursor = self.queue.cursor.acquire();
-
+        /// Returns valid data in the queue. If the length of the first slice
+        /// is zero, the length of the second one is also zero.
+        /// Returned data lives until `toss` is called.
+        pub fn peek(self: *@This()) struct { []u8, []u8 } {
             const ptr, const mask = self.queue.buffer_and_mask();
             const buf_len = mask + 1;
 
-            const start = cursor.read & mask;
-            const end = start + @min(cursor.len(), @intFromEnum(limit));
+            self.cached_cursor = self.queue.cursor.acquire();
+            const start = self.cached_cursor.read & mask;
+            const end = start + self.cached_cursor.len();
 
-            const len = try w.writeVec(&.{
+            return .{
                 ptr[start..@min(end, buf_len)],
                 ptr[0..end -| buf_len],
-            });
+            };
+        }
 
-            if (len == 0) return 0;
+        /// Marks `n` bytes as read, making them writable for the producer.
+        /// Called after `peek`.
+        pub fn toss(self: *@This(), n: usize) void {
+            if (n == 0) return;
+            assert(self.cached_cursor.len() >= n);
 
+            self.cached_cursor.read +%= @as(u16, @intCast(n));
             @atomicStore(
                 u16,
                 &self.queue.cursor.read,
-                cursor.read +% @as(u16, @intCast(len)),
+                self.cached_cursor.read,
                 .release,
             );
-
-            return len;
         }
     };
 
@@ -161,6 +158,7 @@ pub const SpscQueue = struct {
     }
 
     /// Creates a queue of given length, guaranteeing correct buffer alignment.
+    /// `length` must be a power of two, at least 2 and at most 2^15.
     pub fn from_buffer(comptime length: u16, buf: *align(length) [length]u8) @This() {
         comptime assert(std.math.isPowerOfTwo(length));
         const ptr: [*]u8 = buf;
@@ -170,12 +168,12 @@ pub const SpscQueue = struct {
         };
     }
 
-    pub fn reader(self_ptr: *@This()) Reader {
-        return .from(self_ptr);
+    pub fn reader(self: *@This()) Reader {
+        return .from(self);
     }
 
-    pub fn writer(self_ptr: *@This()) Writer {
-        return .from(self_ptr);
+    pub fn writer(self: *@This()) Writer {
+        return .from(self);
     }
 
     /// See comment on `buffer_half` field for explanation.

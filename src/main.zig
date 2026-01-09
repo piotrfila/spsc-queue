@@ -5,10 +5,11 @@ const expectEqual = std.testing.expectEqual;
 
 fn pop(queue: *spsc_queue.SpscQueue) ?u8 {
     var r = queue.reader();
-    var ret: [1]u8 = undefined;
-    var data: [1][]u8 = .{&ret};
-    const len = r.interface.readVec(&data) catch 0;
-    return if (len == 0) null else ret[0];
+    const data, _ = r.peek();
+    if (data.len == 0) return null;
+    const ret = data[0];
+    r.toss(1);
+    return ret;
 }
 
 fn pop_wait(queue: *spsc_queue.SpscQueue) u8 {
