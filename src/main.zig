@@ -1,9 +1,9 @@
 const std = @import("std");
-const spsc_queue = @import("spsc-queue");
+const fifo = @import("fifo");
 const assert = std.debug.assert;
 const expectEqual = std.testing.expectEqual;
 
-fn pop(queue: *spsc_queue.SpscQueue) ?u8 {
+fn pop(queue: *fifo.SpscQueue) ?u8 {
     var r = queue.reader();
     const data, _ = r.peek();
     if (data.len == 0) return null;
@@ -12,24 +12,17 @@ fn pop(queue: *spsc_queue.SpscQueue) ?u8 {
     return ret;
 }
 
-fn pop_wait(queue: *spsc_queue.SpscQueue) u8 {
+fn pop_wait(queue: *fifo.SpscQueue) u8 {
     while (true) {
         if (pop(queue)) |x| return x;
     }
 }
 
-fn push(queue: *spsc_queue.SpscQueue, value: u8) bool {
+fn push(queue: *fifo.SpscQueue, value: u8) bool {
     var w = queue.writer();
     w.interface.writeByte(value) catch return false;
     w.interface.flush() catch unreachable;
     return true;
-
-    // pub fn write_slice(self_ptr: *@This(), values: []const u8) usize {
-    //     var w = self_ptr.writer();
-    //     const len = w.interface.write(values) catch unreachable;
-    //     w.interface.flush() catch unreachable;
-    //     return len;
-    // }
 }
 
 // tests adapted from https://codeberg.org/zig-multimedia/spsc-queue/src/branch/0.13.0
@@ -167,10 +160,9 @@ fn run_test3(Queue: type) !void {
 }
 
 test "test" {
-    try run_test1(spsc_queue.SpscQueue);
-    // try run_test2(spsc_queue.TypeErased);
+    try run_test1(fifo.SpscQueue);
 }
 
 pub fn main() !void {
-    try run_test3(spsc_queue.SpscQueue);
+    try run_test3(fifo.SpscQueue);
 }

@@ -4,7 +4,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const mod = b.addModule("root", .{
+    const mod = b.addModule("fifo", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .sanitize_thread = true,
@@ -16,10 +16,9 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{
-                .name = "spsc-queue",
-                .module = mod,
-            }},
+            .imports = &.{
+                .{ .name = "fifo", .module = mod },
+            },
             .sanitize_thread = true,
         }),
     });
@@ -27,24 +26,19 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
 
     const run_step = b.step("run", "Run the app");
-
     const run_cmd = b.addRunArtifact(exe);
     run_step.dependOn(&run_cmd.step);
-
     run_cmd.step.dependOn(b.getInstallStep());
-
     if (b.args) |args|
         run_cmd.addArgs(args);
 
-    const mod_tests1 = b.addTest(.{ .root_module = mod });
-
-    const run_mod_tests1 = b.addRunArtifact(mod_tests1);
+    const mod_tests = b.addTest(.{ .root_module = mod });
+    const run_mod_tests = b.addRunArtifact(mod_tests);
 
     const exe_tests = b.addTest(.{ .root_module = exe.root_module });
-
     const run_exe_tests = b.addRunArtifact(exe_tests);
 
     const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_mod_tests1.step);
+    test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
 }
